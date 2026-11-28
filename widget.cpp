@@ -12,6 +12,8 @@
 #include <QMimeData>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSettings>
+#include <QFileInfo>
 
 Widget::Widget(QWidget *parent)
     : QWidget(parent)
@@ -54,8 +56,37 @@ Widget::Widget(QWidget *parent)
         }
     });
 
+    QSettings settings("DrFolder", "DrFolder");
+    const QString startupPath = settings.value("startupPath").toString();
+    if (!startupPath.isEmpty() && QFileInfo(startupPath).isDir())
+        ui->lineEdit->setText(QDir::toNativeSeparators(startupPath));
+
+    auto *settingsButton = new QToolButton(this);
+    settingsButton->setText("Settings");
+    ui->horizontalLayout->addWidget(settingsButton);
+    auto *settingsMenu = new QMenu(settingsButton);
+    settingsButton->setMenu(settingsMenu);
+    settingsButton->setPopupMode(QToolButton::InstantPopup);
+    settingsMenu->addAction("Set default folder...", this, [=]{
+        QSettings settings("DrFolder", "DrFolder");
+        const QString current = ui->lineEdit->text();
+        const QString path = QFileDialog::getExistingDirectory(this, "Default startup folder",
+            QFileInfo(current).isDir() ? current : settings.value("startupPath").toString());
+        if (path.isEmpty()) return;
+        settings.setValue("startupPath", QDir::cleanPath(path));
+        ui->lineEdit->setText(QDir::toNativeSeparators(path));
+        statusBar->showMessage("Default folder saved.", 2000);
+    });
+    settingsMenu->addAction("Clear default folder", this, [=]{
+        QSettings settings("DrFolder", "DrFolder");
+        settings.remove("startupPath");
+        statusBar->showMessage("Default folder cleared.", 2000);
+    });
+
     connect(ui->btn_select, &QToolButton::clicked, this, [=]{
-       QString path = QFileDialog::getExistingDirectory(this, "Select a folder");
+       const QString current = ui->lineEdit->text();
+       QString path = QFileDialog::getExistingDirectory(this, "Select a folder",
+           QFileInfo(current).isDir() ? current : QString());
        if (path.isEmpty()) return;
        ui->lineEdit->setText(QDir::toNativeSeparators(path));
     });
@@ -101,7 +132,7 @@ void Widget::listSubDirs(const QString& dirPath)
 
 void Widget::listFolders(const QString& dirPath, bool onlySelf)
 {
-    beforeAddItems();
+    if (!beforeAddItems()) return;
     if (onlySelf)
         addListItem(dirPath);
     else
